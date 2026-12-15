@@ -805,6 +805,27 @@ function leave(wrap: TableDOM, dir: -1 | 1) {
   view.focus()
 }
 
+/**
+ * Vim mode's Escape in a cell: back to the editor, on the line next to the table (above it, or below
+ * at the start of the document), so j and k go back into the table. The text only changes when the
+ * table is the whole document and there is no line next to it.
+ */
+export function escapeTable(cell: Element) {
+  const wrap = cell.closest<TableDOM>('.cm-tbl')
+  const t = wrap && source(wrap)
+  if (!wrap || !t) return false
+  const view = wrap.view
+  wrap.editing = null
+  setRect(wrap, null)
+  const doc = view.state.doc
+  if (t.from > 0) view.dispatch({ selection: { anchor: t.from - 1 }, scrollIntoView: true })
+  else if (t.to < doc.length) view.dispatch({ selection: { anchor: t.to + 1 }, scrollIntoView: true })
+  // The table is the whole document: add a line after it (a blank one first, or it would become a row).
+  else if (canEdit(view)) view.dispatch({ changes: { from: t.to, insert: '\n\n' }, selection: { anchor: t.to + 2 }, scrollIntoView: true })
+  view.focus()
+  return true
+}
+
 function attach(wrap: TableDOM, addCol: HTMLButtonElement, addRow: HTMLButtonElement) {
   const view = wrap.view
   let dragFrom: { r: number, c: number } | null = null

@@ -1,4 +1,4 @@
-import { EditorSelection, EditorState, type ChangeSpec, type Transaction } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, type ChangeSpec, type Extension, type Transaction } from '@codemirror/state'
 import { EditorView, dropCursor, keymap, placeholder, type Command } from '@codemirror/view'
 import { history as undoHistory, defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { HighlightStyle, Language, LanguageDescription, ParseContext, syntaxHighlighting } from '@codemirror/language'
@@ -267,9 +267,13 @@ export function createEditor(opts: EditorOptions) {
     EditorView.updateListener.of(u => { if (u.docChanged) opts.onDocChanged() }),
   ]
 
+  // Vim mode goes first: its keys must come before the editor's own keymap.
+  const vimSlot = new Compartment()
+  let vimExt: Extension = []
+
   /** A fresh state per document, so undo history doesn't leak between documents. */
   const stateFor = (key: string) => EditorState.create({
-    extensions: [extensions, isReadKey(key) ? [readOnly, placeholder('This document is empty.')] : placeholder('Start writing…')],
+    extensions: [vimSlot.of(vimExt), extensions, isReadKey(key) ? [readOnly, placeholder('This document is empty.')] : placeholder('Start writing…')],
   })
 
   const view = new EditorView({ parent: opts.parent, state: stateFor('') })
@@ -289,5 +293,19 @@ export function createEditor(opts: EditorOptions) {
     if (view.state.readOnly && e.target instanceof HTMLInputElement && e.target.type === 'checkbox') e.preventDefault()
   }, true)
 
-  return { view, reset: (key: string) => view.setState(stateFor(key)) }
+  /** Turns vim mode on or off. Its code is downloaded the first time; false if that fails (offline). */
+  let vimRequest = 0
+  async function setVim(on: boolean) {
+    const request = ++vimRequest
+    let ext: Extension = []
+    if (on) {
+      try { ext = (await import('./vim')).vimMode() } catch { return request !== vimRequest }
+    }
+    if (request !== vimRequest) return true // turned off (or on) again meanwhile
+    vimExt = ext
+    view.dispatch({ effects: vimSlot.reconfigure(ext) })
+    return true
+  }
+
+  return { view, reset: (key: string) => view.setState(stateFor(key)), setVim }
 }

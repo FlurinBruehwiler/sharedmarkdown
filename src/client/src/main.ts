@@ -215,6 +215,19 @@ $('#theme').onclick = () => {
   prefs.set('theme', root.dataset.theme)
 }
 
+const vimButton = $('#vim')
+async function setVim(on: boolean, remember = true) {
+  vimButton.setAttribute('aria-pressed', String(on))
+  if (remember) prefs.set('vim', on)
+  if (!(await editor.setVim(on))) {
+    vimButton.setAttribute('aria-pressed', 'false')
+    if (remember) prefs.set('vim', false)
+    notice("Couldn't load vim mode. Are you offline?", 5000)
+  }
+}
+vimButton.onclick = () => { setVim(vimButton.getAttribute('aria-pressed') !== 'true'); view.focus() }
+if (prefs.get('vim', false)) setVim(true, false)
+
 // ---------- boot ----------
 
 const first = docKey(location.pathname) ?? newDocId()

@@ -34,8 +34,9 @@ const noHtmlInMarkdown = {
     build.onLoad({ filter: /.*/, namespace: 'stub' }, args => ({ contents: stubs[args.path] }))
   },
 }
-await esbuild.build({
+const result = await esbuild.build({
   entryPoints: ['src/main.ts'],
+  metafile: true,
   bundle: true,
   minify: true,
   format: 'esm',
@@ -47,6 +48,10 @@ await esbuild.build({
   plugins: [noHtmlInMarkdown],
   legalComments: 'none',
 })
+
+// Vim mode's chunk, loaded only when it is turned on: the service worker caches it ahead for those who use it.
+const vimChunk = Object.entries(result.metafile.outputs).find(([, o]) => o.entryPoint === 'src/vim.ts')?.[0]
+if (!vimChunk) throw new Error('no chunk for src/vim.ts')
 
 const css = (await esbuild.transform(fs.readFileSync('src/style.css', 'utf8'), { loader: 'css', minify: true })).code.trim()
 const html = fs.readFileSync('index.html', 'utf8')
@@ -65,6 +70,6 @@ await esbuild.build({
   target: 'es2022',
   outfile: server + '/wwwroot/sw.js',
   legalComments: 'none',
-  define: { __BUILD__: JSON.stringify(build) },
+  define: { __BUILD__: JSON.stringify(build), __VIM__: JSON.stringify(vimChunk.slice(vimChunk.indexOf('/assets/'))) },
 })
 console.log(`js ${(fs.statSync(app).size / 1024).toFixed(1)} KiB, html ${(html.length / 1024).toFixed(1)} KiB`)

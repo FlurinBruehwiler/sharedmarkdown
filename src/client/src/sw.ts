@@ -10,6 +10,7 @@
 export {}
 
 declare const __BUILD__: string // a hash of this build (build.mjs)
+declare const __VIM__: string // vim mode's chunk, /assets/chunks/vim-….js
 
 interface ExtendableEvent extends Event { waitUntil(p: Promise<unknown>): void }
 interface FetchEvent extends ExtendableEvent { readonly request: Request, respondWith(r: Response | Promise<Response>): void }
@@ -37,10 +38,21 @@ sw.addEventListener('install', e => e.waitUntil((async () => {
   // The bundle this page uses and the chunks it imports up front (language parsers load later, on
   // demand, and are cached then). All are content-addressed, so the HTTP cache copy (if any) is right.
   const js = /src="(\/assets\/[^"]+\.js)"/.exec(await shell.clone().text())?.[1]
-  if (js) await precacheModule(cache, new URL(js, sw.location.origin).href)
+  const seen = new Set<string>()
+  if (js) await precacheModule(cache, new URL(js, sw.location.origin).href, seen)
+  // Vim mode is only downloaded when turned on. If the last build's cache has it, it is in use here: get this build's too.
+  if (await usesVim()) await precacheModule(cache, new URL(__VIM__, sw.location.origin).href, seen).catch(() => {})
   await cache.put(SHELL, shell)
   await sw.skipWaiting() // nothing in the old worker is worth waiting for: take over at once
 })()))
+
+async function usesVim() {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith('sm-build-') || name === CACHE) continue
+    if ((await (await caches.open(name)).keys()).some(r => new URL(r.url).pathname.startsWith('/assets/chunks/vim-'))) return true
+  }
+  return false
+}
 
 async function precacheModule(cache: Cache, url: string, seen = new Set<string>()): Promise<void> {
   if (seen.has(url)) return
