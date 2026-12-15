@@ -160,6 +160,18 @@ export function deleteRowsChanges(t: Table, rows: number[]): ChangeSpec[] {
   return changes
 }
 
+/** Removes the whole table, with one blank line that separated it, so the text around it keeps one blank line between. */
+export function deleteTableChange(doc: Text, t: Table): { from: number, to: number } {
+  const blank = (n: number) => n >= 1 && n <= doc.lines && !doc.line(n).text.trim()
+  let a = doc.lineAt(t.from).number, b = doc.lineAt(t.to).number
+  if (blank(b + 1)) b++
+  else if (blank(a - 1)) a--
+  let from = doc.line(a).from, to = doc.line(b).to
+  if (b < doc.lines) to++
+  else if (a > 1) from--
+  return { from, to }
+}
+
 export function insertColChanges(t: Table, at: number): ChangeSpec[] {
   const changes: ChangeSpec[] = []
   t.lines.forEach((line, i) => {
@@ -573,6 +585,14 @@ const ops = {
   moveRow: (wrap: TableDOM, r: number, d: number) => run(wrap, t => swapRowsChanges(t, r, r + d), { r: r + d, c: 0, caret: 'end' }),
   moveCol: (wrap: TableDOM, c: number, d: number) => run(wrap, t => swapColsChanges(t, c, c + d), { r: 0, c: c + d, caret: 'end' }),
   align: (wrap: TableDOM, c: number, a: Align) => run(wrap, t => alignChange(t, c, a)),
+  deleteTable: (wrap: TableDOM) => {
+    const view = wrap.view
+    const t = canEdit(view) ? source(wrap) : null
+    if (!t) return
+    const change = deleteTableChange(view.state.doc, t)
+    view.dispatch({ changes: change, selection: { anchor: change.from }, scrollIntoView: true, userEvent: 'delete.table', annotations: isolateHistory.of('full') })
+    view.focus()
+  },
   clear: (wrap: TableDOM, rect: Rect) => run(wrap, t => {
     const changes: ChangeSpec[] = []
     for (let r = rect.r1; r <= rect.r2; r++) for (let c = rect.c1; c <= rect.c2; c++) {
@@ -603,16 +623,17 @@ function paintRect(wrap: TableDOM) {
   }
 }
 
-/** Delete on a cell rectangle: whole rows or whole columns are removed, anything else is cleared. */
+/** Delete on a cell rectangle: the whole table, whole rows or whole columns are removed, anything else is cleared. */
 function deleteRect(wrap: TableDOM, rect: Rect) {
   const w = wrap.widget
   const fullWidth = rect.c1 === 0 && rect.c2 === w.cols - 1
   const fullHeight = rect.r1 === 0 && rect.r2 === w.rows - 1
   const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i)
   setRect(wrap, null)
-  if (fullWidth && !fullHeight) return ops.deleteRows(wrap, range(rect.r1, rect.r2))
-  if (fullHeight && !fullWidth) return ops.deleteCols(wrap, range(rect.c1, rect.c2))
-  ops.clear(wrap, rect) // everything selected also just clears: tables aren't deleted this way
+  if (fullWidth && fullHeight) return ops.deleteTable(wrap)
+  if (fullWidth) return ops.deleteRows(wrap, range(rect.r1, rect.r2))
+  if (fullHeight) return ops.deleteCols(wrap, range(rect.c1, rect.c2))
+  ops.clear(wrap, rect)
 }
 
 /** Copied cells, like Obsidian: a markdown table (the first selected row as its header), or one cell's text. */

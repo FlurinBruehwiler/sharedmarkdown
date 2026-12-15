@@ -4,7 +4,7 @@ import assert from 'node:assert'
 import { ChangeSet, Text, type ChangeSpec } from '@codemirror/state'
 import {
   splitRow, readTable, escapeCell, cellChange, insertColChanges, deleteColsChanges, insertRowChange, deleteRowsChanges,
-  swapColsChanges, alignChange, formatTable, rawOffset, blankBefore, cellShown, cellStored, copiedCells,
+  swapColsChanges, alignChange, deleteTableChange, formatTable, rawOffset, blankBefore, cellShown, cellStored, copiedCells,
 } from '../src/table'
 
 const doc = (...lines: string[]) => Text.of(lines)
@@ -73,6 +73,16 @@ test('rows: insert, delete (the header is replaced by the next row), swap column
   assert.strictEqual(apply(d, deleteRowsChanges(table(d), [0])), '| 1 | 2 |\n|---|---|\n| 3 | 4 |')
   assert.strictEqual(apply(d, swapColsChanges(table(d), 0, 1)), '| b | a |\n|---|---|\n| 2 | 1 |\n| 4 | 3 |')
   assert.strictEqual(apply(d, alignChange(table(d), 1, 'c')), '| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |')
+})
+
+test('deleting a whole table keeps one blank line between the text around it', () => {
+  const del = (d: Text) => apply(d, deleteTableChange(d, readTable(d, d.line(3).from, d.line(4).to)))
+  assert.strictEqual(del(doc('x', '', '| a |', '|---|', '', 'y')), 'x\n\ny')
+  assert.strictEqual(del(doc('x', '', '| a |', '|---|')), 'x')
+  const alone = doc('| a |', '|---|', '| 1 |')
+  assert.strictEqual(apply(alone, deleteTableChange(alone, table(alone))), '')
+  const first = doc('| a |', '|---|', '', 'y')
+  assert.strictEqual(apply(first, deleteTableChange(first, readTable(first, 0, first.line(2).to))), 'y')
 })
 
 test('formatTable pads and aligns', () => {
