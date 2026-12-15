@@ -4,7 +4,7 @@ import assert from 'node:assert'
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from '@codemirror/state'
 import { indentLess, indentMore, insertNewlineAndIndent } from '@codemirror/commands'
 import { ensureSyntaxTree } from '@codemirror/language'
-import { backspace, enter, insertInline, insertTask, markdown, wrap } from '../src/editor'
+import { backspace, enter, insertInline, insertTask, markdown, wrap, wrapTyped } from '../src/editor'
 import { deleteSelectedImage } from '../src/livepreview'
 
 type View = { state: EditorState, dispatch: (...specs: (Transaction | TransactionSpec)[]) => void }
@@ -32,6 +32,7 @@ function run(before: string, cmd: Cmd) {
 // As in the keymap: where enter() doesn't apply, CodeMirror's default Enter runs.
 const enterKey = (v: View) => enter(v as never) || insertNewlineAndIndent(v as never)
 const inline = (text: string, caret: number) => (v: View) => (insertInline(v as never, v.state.selection.main.from, v.state.selection.main.to, text, caret), true)
+const type = (ch: string) => (v: View) => wrapTyped(v as never, ch)
 const task = (v: View) => (insertTask(v as never, v.state.selection.main.from, v.state.selection.main.to), true)
 
 const cases: [string, Cmd, string, string][] = [
@@ -67,6 +68,11 @@ const cases: [string, Cmd, string, string][] = [
   ['Mod-B again removes the bold', wrap('**'), 'a **|word|** b', 'a |word| b'],
   ['Mod-B without a selection leaves the cursor between the markers', wrap('**'), 'a |', 'a **|**'],
   ['Mod-I wraps the selection in italics', wrap('*'), '|word|', '*|word|*'],
+  ['Typing * over a selection wraps it and keeps it selected', type('*'), 'a |word| b', 'a *|word|* b'],
+  ['Typing * twice over a selection makes it bold', v => (type('*')(v), type('*')(v)), 'a |word| b', 'a **|word|** b'],
+  ['Typing ( over a selection puts it in parentheses', type('('), '|word|', '(|word|)'],
+  ['Typing a wrap character without a selection is left to normal typing', type('*'), 'a |', 'a |'],
+  ['Typing a letter over a selection is left to normal typing', type('x'), '|word|', '|word|'],
   ['The checkbox command on an empty line', task, '|', '- [ ] |'],
   ['The checkbox command after text starts a new line', task, 'Groceries|', 'Groceries\n- [ ] |'],
   ['The link command puts the cursor in the link text', inline('[]()', 1), 'See |', 'See [|]()'],

@@ -7,7 +7,7 @@ import { Decoration, EditorView, WidgetType, type Command, type DecorationSet } 
 import { syntaxTree } from '@codemirror/language'
 import { undo, redo, isolateHistory } from '@codemirror/commands'
 import type { SyntaxNode } from '@lezer/common'
-import { diff } from './text'
+import { diff, wrapPairs } from './text'
 
 type LinkHandler = (href: string, newTab: boolean) => void
 const linkHandler = Facet.define<LinkHandler, LinkHandler>({ combine: handlers => handlers[0] ?? (() => {}) })
@@ -933,6 +933,13 @@ function attach(wrap: TableDOM, addCol: HTMLButtonElement, addRow: HTMLButtonEle
   wrap.addEventListener('cut', e => cutCells(wrap, e))
 
   wrap.addEventListener('keydown', e => onKey(wrap, e))
+  // Typing `*`, `(` etc. with text selected wraps it. beforeinput, not keydown: on-screen keyboards often send no key.
+  wrap.addEventListener('beforeinput', e => {
+    const td = cellOf(e.target), close = e.data && wrapPairs[e.data]
+    if (!td || !close || e.inputType !== 'insertText' || getSelection()?.isCollapsed !== false) return
+    e.preventDefault()
+    wrapInCell(td, e.data!, close)
+  })
 }
 
 /** Replaces the selection in the cell's text with `text` (execCommand would insert a <br> element for a line break). */
@@ -952,11 +959,22 @@ function insertInCell(td: HTMLElement, text: string) {
   td.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-function wrapInCell(td: HTMLElement, marker: string) {
+function wrapInCell(td: HTMLElement, marker: string, close = marker) {
   const sel = getSelection()
-  const text = sel?.toString() ?? ''
-  document.execCommand('insertText', false, marker + text + marker)
-  if (!text) placeCaret(td, caretOffset(td) - marker.length)
+  // Not the invisible character after a final line break: the input listener drops it once it isn't last.
+  const text = (sel?.toString() ?? '').replace(/\u200b$/, '')
+  document.execCommand('insertText', false, marker + text + close)
+  const end = caretOffset(td) - close.length
+  td.normalize() // text with a line break is inserted as several text nodes
+  if (!text) { placeCaret(td, end); return }
+  // Keep the wrapped text selected, as in the editor, so typing `*` twice makes it bold.
+  const node = td.firstChild
+  if (!sel || !node || node.nodeType !== 3) return
+  const range = document.createRange()
+  range.setStart(node, end - text.length)
+  range.setEnd(node, end)
+  sel.removeAllRanges()
+  sel.addRange(range)
 }
 
 function onKey(wrap: TableDOM, e: KeyboardEvent) {

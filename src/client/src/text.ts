@@ -126,3 +126,6 @@ export function merge3(base: string, ours: string, theirs: string): Edit[] {
   }
   return out
 }
+
+/** What typing one of these over a selection puts around it, as in Obsidian. */
+export const wrapPairs: Record<string, string> = { '*': '*', '_': '_', '~': '~', '=': '=', '`': '`', '$': '$', '(': ')', '[': ']', '{': '}' }

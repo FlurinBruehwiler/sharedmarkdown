@@ -12,6 +12,7 @@ import { slashMenu } from './slash'
 import { dropPos, fileDrops, insertImages, pickImages, type ImageContext } from './images'
 import { remote, type DocSync } from './sync'
 import { docKey, isReadKey } from './ids'
+import { wrapPairs } from './text'
 
 export interface EditorOptions {
   parent: HTMLElement
@@ -78,6 +79,17 @@ export const wrap = (marker: string): Command => view => {
       return { changes: [{ from: r.from - n, to: r.from }, { from: r.to, to: r.to + n }], range: EditorSelection.range(r.from - n, r.to - n) }
     return { changes: [{ from: r.from, insert: marker }, { from: r.to, insert: marker }], range: EditorSelection.range(r.from + n, r.to + n) }
   }))
+  return true
+}
+
+/** Typing a wrapPairs character with text selected wraps the text and keeps it selected, so `*` twice makes it bold. */
+export function wrapTyped(view: Pick<EditorView, 'state' | 'dispatch'>, text: string) {
+  const close = wrapPairs[text]
+  if (!close || view.state.readOnly || view.state.selection.ranges.every(r => r.empty)) return false
+  view.dispatch(view.state.changeByRange(r => r.empty
+    ? { changes: { from: r.from, insert: text }, range: EditorSelection.cursor(r.from + text.length) }
+    : { changes: [{ from: r.from, insert: text }, { from: r.to, insert: close }], range: EditorSelection.range(r.anchor + text.length, r.head + text.length) }),
+  { userEvent: 'input.type', scrollIntoView: true })
   return true
 }
 
@@ -236,6 +248,9 @@ export function createEditor(opts: EditorOptions) {
       { key: 'Mod-Shift-h', run: wrap('==') },
       ...defaultKeymap, ...historyKeymap, indentWithTab,
     ]),
+    // Not while composing: a dead key (` or ~ on many layouts) starts a composition that wrapping would break.
+    EditorView.inputHandler.of((view, from, to, text) => !view.composing && !view.compositionStarted &&
+      view.state.selection.main.from === from && view.state.selection.main.to === to && wrapTyped(view, text)),
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
     EditorView.domEventHandlers({
